@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const files = ['config.json', 'rfi-place-ids.json'];
 const repositoryFiles = [...files, 'README.md', 'package.json', 'scripts/build-rfi-place-ids.mjs', 'scripts/publish.mjs'];
@@ -17,6 +19,7 @@ const DIRECT_API_KEYS = ['train', 'board', 'stations', 'nextTrains', 'solutions'
 const CACHE_ARTIFACTS = ['rfiPlaceIds', 'stationsCatalog', 'liveQueryCache'];
 // Read by nothing in the app since #284: harmless in the file, pointless to keep editing.
 const DEAD_FIELDS = ['boardRefetchSec', 'ttlSec.mapStations'];
+const VERSION_KEYS = ['minSupported', 'recommended', 'storeUrlIos', 'storeUrlAndroid'];
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 const IOS_STORE_PREFIX = 'https://apps.apple.com/';
 const ANDROID_STORE_PREFIX = 'https://play.google.com/store/apps/details?id=';
@@ -95,6 +98,9 @@ function validateVersion(version, present, fail, warnings) {
   if (!present) return;
   if (!isRecord(version)) return fail('version', 'must be an object');
 
+  for (const key of Object.keys(version)) {
+    if (!VERSION_KEYS.includes(key)) fail(`version.${key}`, `unknown field (the app ignores it, so it would do nothing), expected ${VERSION_KEYS.join(', ')}`);
+  }
   for (const key of ['minSupported', 'recommended']) {
     if (key in version && version[key] !== null && !(typeof version[key] === 'string' && VERSION_PATTERN.test(version[key]))) {
       fail(`version.${key}`, 'must be null or a plain major.minor.patch such as "1.4.0" (anything else is ignored by the app and the gate stays off)');
@@ -170,5 +176,16 @@ async function publish() {
   }
 }
 
-// Importing this file (to test validateConfig) must not publish anything.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await publish();
+// Importing this file (to test validateConfig) must not publish anything, but running it must
+// never silently do nothing either: compare real paths (symlinks, Windows drive-letter case),
+// and when they cannot be resolved fall back to the file name.
+function isRunDirectly() {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync.native(process.argv[1]) === realpathSync.native(self);
+  } catch {
+    return basename(process.argv[1]) === basename(self);
+  }
+}
+if (isRunDirectly()) await publish();
