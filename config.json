@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 5,
+  "features": {
+    "liveTrainsMap": { "tier": "free", "enabled": true }
+  }
+}
